@@ -195,7 +195,7 @@ function render(){
  $('zoomLabel').textContent=Math.round(zoom*100)+'%';
  $('stats').textContent=state.shapes.length+' 个图形'+(selectedIds.size>1?' · 已选 '+selectedIds.size:'');
  $('status').textContent=view==='3'?'3D 空间预览':selectedIds.size>1?floor+'F · 已选 '+selectedIds.size+' 个体块':underlaySelected?floor+'F · 正在调整参考底图':floor+'F · '+(state.layers.find(l=>l.id===activeLayer)?.name||'');
- $('hint').textContent=view==='3'?'拖动旋转视角 · 滚轮缩放 · 空格拖动平移':tool==='vertex'?'拖动顶点调整轮廓 · 点击 ＋ 增加顶点':underlaySelected?'拖动底图调整位置 · 拖动四角等比缩放 · 锁定可防误触':tool==='select'?'Shift 点击或框选多选 · Alt 拖动复制 · Ctrl+C / V 复制粘贴 · 空格平移':'在画布上拖动绘制 · Esc 返回选择';
+ $('hint').textContent=view==='3'?'拖动旋转视角 · 滚轮缩放 · 空格拖动平移':tool==='vertex'?'拖动顶点调整轮廓 · 点击 ＋ 增加顶点':underlaySelected?'拖动底图调整位置 · 拖动四角等比缩放 · 锁定可防误触':selectedIds.size>1?'右键可合并重合图形 · 拖动整体移动 · Alt 拖动整体复制 · Esc 取消选择':tool==='select'?'Shift 点击或框选多选 · Alt 拖动复制 · Ctrl+C / V 复制粘贴 · 空格平移':'在画布上拖动绘制 · Esc 返回选择';
 }
 
 function drawRotationControl(s){
@@ -209,6 +209,89 @@ function drawGroupRotationControl(gb){
  el('line',{x1:top.x,y1:top.y-5,x2:p.x,y2:p.y,stroke:'#128b73','stroke-width':1,'stroke-dasharray':'3 4','pointer-events':'none'});
  el('circle',{cx:p.x,cy:p.y,r:10,fill:'white',stroke:'#128b73','stroke-width':1.5,'data-rotate-group':'true',cursor:'grab'});
  let label=el('text',{x:p.x,y:p.y+4,'text-anchor':'middle',fill:'#128b73','font-size':13,'pointer-events':'none'});label.textContent='↻';
+}
+
+function analyzeMerge(list){
+ if(!list||list.length<2)return{ok:false,reason:'need_multiple',message:'请至少选择 2 个图形进行合并'};
+ if(list.some(s=>layer(s)?.locked))return{ok:false,reason:'locked',message:'所选图形包含已锁定图层，请先解锁'};
+ const floors=new Set(list.map(s=>layer(s)?.floor));
+ if(floors.size>1)return{ok:false,reason:'different_floors',message:'仅支持合并同一楼层的图形'};
+ if(list.some(s=>s.type==='stairs'))return{ok:false,reason:'stairs',message:'楼梯为 3D 踏步对象，不支持合并轮廓'};
+ return unionPolygons(list.map(s=>geometry(s)));
+}
+function mergeSelected(){
+ const list=selectedShapes();
+ const res=analyzeMerge(list);
+ if(!res.ok){toast(res.message);return false}
+ checkpoint();
+ const primary=list.includes(shape())?shape():list[0];
+ const targetFloor=layer(primary).floor;
+ const removeShapeIds=new Set(list.map(s=>s.id));
+ const removeLayerIds=new Set(list.map(s=>s.layer));
+ let insertIndex=0;
+ state.layers.forEach((l,i)=>{if(removeLayerIds.has(l.id))insertIndex=i});
+ const removedBefore=state.layers.slice(0,insertIndex+1).filter(l=>removeLayerIds.has(l.id)).length;
+ state.layers=state.layers.filter(l=>!removeLayerIds.has(l.id));
+ state.shapes=state.shapes.filter(s=>!removeShapeIds.has(s.id));
+ const id='s'+Date.now()+'-'+serial++,layerId='l'+id;
+ const baseName=primary.name||'合并图形';
+ const name=/^(方形|圆形|箭头)$/.test(baseName)?'合并图形':baseName.endsWith('合并')?baseName:baseName+' 合并';
+ const newLayer={id:layerId,name,floor:targetFloor,visible:true,locked:false};
+ const newShape={id,type:'rect',layer:layerId,color:primary.color,name,points:res.points,rotation:0};
+ const targetPos=Math.max(0,Math.min(state.layers.length,insertIndex+1-removedBefore));
+ state.layers.splice(targetPos,0,newLayer);
+ state.shapes.push(newShape);
+ floor=targetFloor;
+ setSelection([id],id);
+ refresh();
+ svg.focus({preventScroll:true});
+ toast(`已合并 ${list.length} 个图形并重塑边缘（${res.points.length} 个顶点）`);
+ return true;
+}
+function hideContextMenu(){$('contextMenu').hidden=true}
+function showContextMenu(x,y){
+ const menu=$('contextMenu');
+ menu.replaceChildren();
+ const addBtn=(label,meta,onClick,{cls='',disabled=false,title=''}={})=>{
+  const btn=document.createElement('button');
+  if(cls)btn.className=cls;
+  btn.disabled=disabled;
+  if(title)btn.title=title;
+  btn.setAttribute('role','menuitem');
+  const txt=document.createElement('span');txt.textContent=label;btn.appendChild(txt);
+  if(meta){const m=document.createElement('span');m.className='menu-meta';m.textContent=meta;btn.appendChild(m)}
+  btn.onclick=e=>{e.stopPropagation();hideContextMenu();onClick()};
+  menu.appendChild(btn);
+ };
+ const addSep=()=>menu.appendChild(document.createElement('hr'));
+ const addNote=text=>{const d=document.createElement('div');d.className='menu-note';d.textContent=text;menu.appendChild(d)};
+ const list=selectedShapes();
+ if(list.length>=2){
+  const check=analyzeMerge(list);
+  addBtn('⊞ 合并为单个图形',check.ok?'重塑边缘':'不可合并',()=>mergeSelected(),{cls:check.ok?'primary':'',disabled:!check.ok,title:check.ok?'将边缘重合的图形合并为一个多边形':check.message});
+  if(!check.ok)addNote(check.message);
+  addSep();
+  addBtn('复制所选','Ctrl+C',()=>copySelected());
+  addBtn('克隆副本','',()=>duplicate());
+  addBtn('删除所选','Del',()=>remove(),{cls:'danger',disabled:unlockedSelectedShapes().length===0});
+ }else if(list.length===1){
+  const s=list[0],locked=!!layer(s)?.locked;
+  if(s.type==='rect'&&!locked)addBtn('◇ 编辑顶点','E',()=>setTool('vertex'));
+  addBtn('复制','Ctrl+C',()=>copySelected());
+  addBtn('克隆副本','',()=>duplicate());
+  if(!locked)addBtn('删除','Del',()=>remove(),{cls:'danger'});
+ }else{
+  if(objectClipboard&&objectClipboard.length)addBtn('粘贴到当前楼层','Ctrl+V',()=>pasteObject(),{cls:'primary'});
+  const onFloor=state.shapes.filter(s=>{const l=layer(s);return l&&l.floor===floor&&layerVisible(state,l)&&!l.locked});
+  if(onFloor.length)addBtn('全选当前楼层','Ctrl+A',()=>{setSelection(onFloor.map(s=>s.id));refresh()});
+  addBtn('导入当前楼层底图','',()=>$('underlayFile').click());
+ }
+ if(!menu.children.length){menu.hidden=true;return}
+ menu.hidden=false;
+ const rect=menu.getBoundingClientRect();
+ const left=Math.max(8,Math.min(x,window.innerWidth-rect.width-8));
+ const top=Math.max(8,Math.min(y,window.innerHeight-rect.height-8));
+ menu.style.left=left+'px';menu.style.top=top+'px';
 }
 
 function chooseFloor(f){floor=f;clearSelection();panels();properties();render()}
@@ -384,8 +467,11 @@ function properties(){
   $('copySelectedShapes').textContent='复制所选图形 ('+list.length+')';
   $('deleteSelectedShapes').textContent='删除所选图形 ('+unlocked.length+')';
   const noneUnlocked=unlocked.length===0;
+  const mergeCheck=analyzeMerge(list);
   for(let n of $('multiProperties').querySelectorAll('input,select,button')){
-   n.disabled=n.id==='copySelectedShapes'?false:noneUnlocked;
+   if(n.id==='copySelectedShapes')n.disabled=false;
+   else if(n.id==='mergeSelectedShapes'){n.disabled=!mergeCheck.ok;n.title=mergeCheck.ok?'合并边缘重合的图形为单个多边形':mergeCheck.message}
+   else n.disabled=noneUnlocked;
   }
   return;
  }
@@ -658,7 +744,18 @@ function endDrag(){
 }
 svg.addEventListener('pointerup',endDrag);
 svg.addEventListener('pointercancel',()=>{if(!cancelCopyDrag())endDrag()});
-svg.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.min(3,Math.max(.005,zoom*Math.exp(-e.deltaY*.001)));render()},{passive:false});
+svg.addEventListener('wheel',e=>{hideContextMenu();e.preventDefault();zoom=Math.min(3,Math.max(.005,zoom*Math.exp(-e.deltaY*.001)));render()},{passive:false});
+svg.addEventListener('contextmenu',e=>{
+ if(view!=='2')return;
+ e.preventDefault();
+ const id=e.target?.dataset?.shape;
+ if(id&&!selectedIds.has(id)){
+  const clicked=state.shapes.find(s=>s.id===id);
+  if(clicked)selectObject(clicked,e.shiftKey);
+ }
+ showContextMenu(e.clientX,e.clientY);
+});
+window.addEventListener('pointerdown',e=>{if(!$('contextMenu').hidden&&!$('contextMenu').contains(e.target))hideContextMenu()});
 
 document.querySelectorAll('[data-tool]').forEach(n=>n.onclick=()=>setTool(n.dataset.tool));
 document.querySelectorAll('[data-panel]').forEach(n=>n.onclick=()=>panel(n.dataset.panel));
@@ -716,6 +813,7 @@ $('multiColor').onchange=()=>mutateSelected(list=>{const c=$('multiColor').value
 $('multiRotateLeft').onclick=()=>mutateSelected(list=>{const gb=groupBounds(list);rotateShapesAround(list,{x:gb.x+gb.w/2,y:gb.y+gb.h/2},-15)});
 $('multiRotateRight').onclick=()=>mutateSelected(list=>{const gb=groupBounds(list);rotateShapesAround(list,{x:gb.x+gb.w/2,y:gb.y+gb.h/2},15)});
 $('copySelectedShapes').onclick=duplicate;
+$('mergeSelectedShapes').onclick=()=>mergeSelected();
 $('deleteSelectedShapes').onclick=()=>remove();
 
 function remove(){
@@ -813,12 +911,13 @@ function onEditorKeyDown(e){
  }
  if(e.code==='Space'){space=true;e.preventDefault()}
  if(e.key==='Delete'||e.key==='Backspace'){if(drag)return;if(selectedIds.size){e.preventDefault();remove()}}
- if(e.key==='Escape'){clearSelection();setTool('select');panels();properties();render()}
+ if(e.key==='Escape'){if(!$('contextMenu').hidden){hideContextMenu();return}clearSelection();setTool('select');panels();properties();render()}
  const t={v:'select',r:'rect',c:'circle',a:'arrow',s:'stairs',e:'vertex',h:'pan'}[key];if(t&&!e.altKey&&!drag)setTool(t);
 }
 window.addEventListener('keydown',onEditorKeyDown);
 window.addEventListener('keyup',e=>{if(e.code==='Space')space=false});
-window.addEventListener('blur',()=>{space=false;layerDrag=null;opacityCheckpointed=false;if(!cancelCopyDrag())drag=null});
+window.addEventListener('blur',()=>{hideContextMenu();space=false;layerDrag=null;opacityCheckpointed=false;if(!cancelCopyDrag())drag=null});
+window.addEventListener('resize',hideContextMenu);
 window.addEventListener('paste',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable)return;
  const items=[...(e.clipboardData?.items||[])];

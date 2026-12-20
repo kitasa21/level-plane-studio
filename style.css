@@ -12,3 +12,10 @@
 .underlay-actions{display:flex;gap:6px;margin-bottom:8px}.underlay-actions button{flex:1;border:1px solid #dce6df;background:#fcfdfb;padding:7px 8px;font-size:12px}.underlay-actions button:hover{background:#edf7f3}
 .range-field{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin:14px 0 10px;font-size:13px;color:#6d8172}.range-field input[type=range]{flex:0 0 100%;width:100%;accent-color:var(--green);margin:2px 0 0;cursor:pointer}
 #underlayControls .two-fields{margin:10px 0}#underlayControls .field{margin:0;font-size:12px}#underlayControls .field>input{padding:7px 8px;margin-top:5px}#underlayEmpty .intro{margin:8px 0 12px}#underlayEmpty .wide{margin-top:0}
+.wide.primary-action{background:#edf7f3;border-color:#bfe6d8;color:#087c65;font-weight:600}.wide.primary-action:hover:not(:disabled){background:#dff2eb}
+.context-menu{position:fixed;z-index:30;min-width:206px;max-width:270px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 28px rgba(24,52,42,.14)}
+.context-menu button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 11px;font-size:13px;border-radius:7px;text-align:left}
+.context-menu button.primary{color:#087c65;font-weight:600}.context-menu button.primary:hover:not(:disabled){background:#e6f6f0}
+.context-menu .menu-meta{font-size:11px;color:#8b9c92;font-weight:400;flex-shrink:0}
+.context-menu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+.context-menu .menu-note{font-size:11px;color:#93a29a;padding:2px 11px 6px;line-height:1.5}
